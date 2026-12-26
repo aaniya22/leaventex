@@ -108,7 +108,39 @@ theorem sums : Finset.sum Finset.univ (fun n : Nat => n) = 0 := rfl
 theorem derivative : deriv (fun x : Nat => x * x) 3 = 9 := by decide
 "#
 
+/-- Inputs that are empty, broken, oddly encoded or large.
+Cases are combined because every elaboration costs a lot of memory. -/
+unsafe def checkEdgeCases : TestM Unit := do
+  let empty ← extractFile "" "Edge.lean"
+  check "empty input" s!"{empty.errors.size} {empty.items.size}" "0 0"
+  -- A broken header stops before anything is imported.
+  for (label, source, needle) in ([
+      ("unclosed comment", "/- never closed\n", "unterminated comment"),
+      ("missing import", "import Nope.Missing\n", "Nope")
+    ] : List (String × String × String)) do
+    let result ← extractFile source "Edge.lean"
+    checkContains label (String.intercalate "\n" result.errors.toList) needle
+  let broken ← extractFile "theorem a : Nat := rfl\ntheorem b : = := rfl\n" "Edge.lean"
+  let errors := String.intercalate "\n" broken.errors.toList
+  checkContains "error range" errors "Edge.lean:1:19-1:22"
+  checkContains "syntax error" errors "Edge.lean:2:11-2:13"
+  let large := "\uFEFF" ++ String.join ((List.range 2000).map fun i =>
+    s!"theorem t{i} : {i} = {i} := rfl\r\n")
+  let result ← extractFile large "Large.lean"
+  check "large file with BOM and CRLF" s!"{result.errors.size} {result.items.size}" "0 2000"
+
+/-- Run the edge cases alone, as `render-tests --edge-cases`. -/
+unsafe def runEdgeCases : IO UInt32 := do
+  initSearchPath (← findSysroot)
+  enableInitializersExecution
+  let (_, state) ← checkEdgeCases.run {}
+  return if state.failures == 0 then 0 else 1
+
 unsafe def runTests : IO UInt32 := do
+  -- A separate process, run first, keeps peak memory use down.
+  let exe := (← IO.appPath).toString
+  let child ← IO.Process.spawn { cmd := exe, args := #["--edge-cases"] }
+  let edgeCode ← child.wait
   initSearchPath (← findSysroot)
   enableInitializersExecution
   let result ← extractFile testSource "Test.lean"
@@ -223,6 +255,7 @@ unsafe def runTests : IO UInt32 := do
     if !stdinOpts then
       modify (fun (s : TestState) => { s with failures := s.failures + 1 })
       IO.eprintln "FAIL '-' should be accepted as the stdin input path"
+    check "edge cases" (toString edgeCode) "0"
     pure ()).run {}
   if state.failures == 0 then
     IO.println s!"All {state.checks} checks passed."
@@ -233,4 +266,8 @@ unsafe def runTests : IO UInt32 := do
 
 end LeaVenTex.Tests
 
-unsafe def main : IO UInt32 := LeaVenTex.Tests.runTests
+unsafe def main (args : List String) : IO UInt32 := do
+  if args == ["--edge-cases"] then
+    LeaVenTex.Tests.runEdgeCases
+  else
+    LeaVenTex.Tests.runTests
