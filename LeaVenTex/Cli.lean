@@ -34,6 +34,7 @@ def helpText : String :=
     "      --standalone        Emit a complete document with preamble and \\begin{document}",
     "      --no-labels         Do not emit \\label for declarations",
     "      --fallback <mode>   Unknown-constant policy: name (default), placeholder, error",
+    "      --matrix-env <env>  Matrix literals: pmatrix (default), bmatrix, Bmatrix, vmatrix, Vmatrix, matrix",
     "  -V, --version           Print the version and exit",
     "  -h, --help              Show this help",
     "",
@@ -52,6 +53,16 @@ def parseFallback (s : String) : Except String FallbackMode :=
   | "error" => .ok .error
   | _ => .error s!"unknown fallback mode '{s}' (expected name, placeholder or error)"
 
+def parseMatrixEnv (s : String) : Except String MatrixEnv :=
+  match s with
+  | "matrix" => .ok .matrix
+  | "pmatrix" => .ok .pmatrix
+  | "bmatrix" => .ok .bmatrix
+  | "Bmatrix" => .ok .Bmatrix
+  | "vmatrix" => .ok .vmatrix
+  | "Vmatrix" => .ok .Vmatrix
+  | _ => .error s!"unknown matrix environment '{s}' (expected matrix, pmatrix, bmatrix, Bmatrix, vmatrix or Vmatrix)"
+
 partial def parseArgs (args : List String) (opts : CliOptions) : Except String CliOptions :=
   match args with
   | [] => .ok opts
@@ -67,6 +78,12 @@ partial def parseArgs (args : List String) (opts : CliOptions) : Except String C
     | .error e => .error e
   | "--fallback" :: [] =>
     .error "option --fallback requires a mode argument"
+  | "--matrix-env" :: env :: rest =>
+    match parseMatrixEnv env with
+    | .ok m => parseArgs rest { opts with cfg := { opts.cfg with matrixEnv := m } }
+    | .error e => .error e
+  | "--matrix-env" :: [] =>
+    .error "option --matrix-env requires an environment argument"
   | arg :: rest =>
     if arg == "--theorems-only" then
       parseArgs rest { opts with cfg := { opts.cfg with theoremsOnly := true } }
@@ -86,6 +103,10 @@ partial def parseArgs (args : List String) (opts : CliOptions) : Except String C
       let mode := (arg.drop "--fallback=".length).copy
       match parseFallback mode with
       | .ok m => parseArgs rest { opts with cfg := { opts.cfg with fallback := m } }
+      | .error e => .error e
+    else if arg.startsWith "--matrix-env=" then
+      match parseMatrixEnv (arg.drop "--matrix-env=".length).copy with
+      | .ok m => parseArgs rest { opts with cfg := { opts.cfg with matrixEnv := m } }
       | .error e => .error e
     else if arg.startsWith "-" && arg != "-" then
       .error s!"unknown option '{arg}'"

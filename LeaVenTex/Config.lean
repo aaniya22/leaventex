@@ -10,6 +10,24 @@ inductive FallbackMode where
   | error
   deriving Repr, DecidableEq, Inhabited
 
+/-- The amsmath environment used for matrix literals. -/
+inductive MatrixEnv where
+  | matrix
+  | pmatrix
+  | bmatrix
+  | Bmatrix
+  | vmatrix
+  | Vmatrix
+  deriving Repr, DecidableEq, Inhabited
+
+def MatrixEnv.name : MatrixEnv → String
+  | .matrix => "matrix"
+  | .pmatrix => "pmatrix"
+  | .bmatrix => "bmatrix"
+  | .Bmatrix => "Bmatrix"
+  | .vmatrix => "vmatrix"
+  | .Vmatrix => "Vmatrix"
+
 /-- User-facing configuration shared by the CLI and the document builder. -/
 structure Config where
   fallback : FallbackMode := .name
@@ -18,6 +36,7 @@ structure Config where
   includeProofs : Bool := false
   standalone : Bool := false
   labels : Bool := true
+  matrixEnv : MatrixEnv := .pmatrix
   deriving Repr, Inhabited
 
 end LeaVenTex
