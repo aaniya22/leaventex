@@ -73,6 +73,67 @@ unsafe def checkExample (path : String) (expected : List (String × String)) : T
   for (suffix, tex) in expected do
     check s!"{path}:{suffix}" (← renderIn result suffix) tex
 
+def goldenDir : System.FilePath := "tests" / "golden"
+
+/-- Windows checkouts may use CRLF, so compare with LF line endings only. -/
+def normalizeNewlines (s : String) : String :=
+  s.replace "\r\n" "\n"
+
+/-- Describe the first line where two outputs differ. -/
+def firstDifference (expected actual : String) : String :=
+  go 1 (expected.splitOn "\n") (actual.splitOn "\n")
+where
+  go (line : Nat) : List String → List String → String
+    | e :: es, a :: as =>
+      if e == a then go (line + 1) es as
+      else s!"line {line}\n  expected: {e}\n  actual:   {a}"
+    | es, as =>
+      s!"line {line}\n  expected: {es.headD "<end of file>"}\n  actual:   {as.headD "<end of file>"}"
+
+/-- Compare the full LaTeX output of one example with its stored snapshot.
+With `update := true`, rewrite the snapshot instead. -/
+unsafe def checkSnapshot (name : String) (update : Bool) : IO UInt32 := do
+  initSearchPath (← findSysroot)
+  enableInitializersExecution
+  -- Built by hand so the path in the output uses `/` on every platform.
+  let path := "examples/" ++ name
+  let source := normalizeNewlines (← IO.FS.readFile path)
+  let result ← extractFile source path
+  unless result.errors.isEmpty do
+    for e in result.errors do
+      IO.eprintln e
+    return 1
+  let latex := normalizeNewlines (buildDocument path result.items {} result.env?).latex
+  let golden := goldenDir / ((name.dropEnd ".lean".length).copy ++ ".tex")
+  if update then
+    IO.FS.createDirAll goldenDir
+    IO.FS.writeFile golden latex
+    IO.println s!"updated {golden}"
+    return 0
+  unless ← golden.pathExists do
+    IO.eprintln s!"FAIL missing snapshot {golden}: run lake exe render-tests --update"
+    return 1
+  let expected := normalizeNewlines (← IO.FS.readFile golden)
+  if latex == expected then
+    return 0
+  IO.eprintln s!"FAIL snapshot {golden} differs at {firstDifference expected latex}"
+  IO.eprintln "To accept the new output: lake exe render-tests --update"
+  return 1
+
+/-- Check every bundled example. Each one runs in its own process, because
+elaborating them all in one process uses several gigabytes of memory. -/
+def checkSnapshots (update : Bool) : TestM Unit := do
+  let entries ← System.FilePath.readDir "examples"
+  let names := (entries.map (·.fileName)).filter (·.endsWith ".lean")
+  let exe := (← IO.appPath).toString
+  for name in names.qsort (· < ·) do
+    let args := if update then #["--snapshot", name, "--update"] else #["--snapshot", name]
+    let child ← IO.Process.spawn { cmd := exe, args }
+    let code ← child.wait
+    modify fun s => { s with
+      checks := s.checks + 1
+      failures := s.failures + if code == 0 then 0 else 1 }
+
 def testSource : String :=
   r#"def Real : Type := Int
 def Set (α : Type) : Type := α → Prop
@@ -109,6 +170,8 @@ theorem derivative : deriv (fun x : Nat => x * x) 3 = 9 := by decide
 "#
 
 unsafe def runTests : IO UInt32 := do
+  -- Snapshots go first, before this process has loaded any environment.
+  let (_, snapshots) ← (checkSnapshots false).run {}
   initSearchPath (← findSysroot)
   enableInitializersExecution
   let result ← extractFile testSource "Test.lean"
@@ -223,7 +286,7 @@ unsafe def runTests : IO UInt32 := do
     if !stdinOpts then
       modify (fun (s : TestState) => { s with failures := s.failures + 1 })
       IO.eprintln "FAIL '-' should be accepted as the stdin input path"
-    pure ()).run {}
+    pure ()).run snapshots
   if state.failures == 0 then
     IO.println s!"All {state.checks} checks passed."
     return 0
@@ -233,4 +296,14 @@ unsafe def runTests : IO UInt32 := do
 
 end LeaVenTex.Tests
 
-unsafe def main : IO UInt32 := LeaVenTex.Tests.runTests
+unsafe def main (args : List String) : IO UInt32 := do
+  match args with
+  | [] => LeaVenTex.Tests.runTests
+  | ["--update"] =>
+    let (_, state) ← (LeaVenTex.Tests.checkSnapshots true).run {}
+    return if state.failures == 0 then 0 else 1
+  | ["--snapshot", name] => LeaVenTex.Tests.checkSnapshot name false
+  | ["--snapshot", name, "--update"] => LeaVenTex.Tests.checkSnapshot name true
+  | _ =>
+    IO.eprintln "usage: lake exe render-tests [--update]"
+    return 1
