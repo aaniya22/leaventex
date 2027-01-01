@@ -20,7 +20,7 @@ See the [README](../README.md).
 
 LeaVenTex generates LaTeX output. Its bundled PDF compilation script, `scripts/compile-example.ps1`, uses **pdfLaTeX**.
 
-The CLI does not provide a TeX engine selection option. Only the bundled examples were verified with pdfLaTeX. CI compiles only `examples/Basic.lean` with pdfLaTeX, and only when a change touches the [PDF workflow's input paths](../.github/workflows/pdflatex.yml). Compatibility with other engines is not guaranteed.
+The CLI does not provide a TeX engine selection option. `scripts/check-tex-engines.sh` compiles `examples/Basic.lean` with XeLaTeX and LuaLaTeX, and `scripts/compile-example.ps1` uses pdfLaTeX. CI compiles only `examples/Basic.lean` with pdfLaTeX, and only when a change touches the [PDF workflow's input paths](../.github/workflows/pdflatex.yml). Other engines are not verified.
 
 See the [CI documentation](CI.md).
 

@@ -6,18 +6,6 @@ This repository uses the same GitHub automation layout as
 package. All workflows live in [`.github/workflows/`](../.github/workflows/ci.yml).
 The default branch is `master`.
 
-## XeLaTeX and LuaLaTeX
-
-Run `bash scripts/check-tex-engines.sh` with Lake and both engines on PATH.
-On Ubuntu install `texlive-xetex`, `texlive-luatex`, `texlive-latex-recommended`,
-`texlive-fonts-recommended`, `lmodern` and `cm-super`. XeLaTeX needs the
-Zapf Dingbats metrics (`pzdr`) used by hyperref. The recommended fonts supply
-these even when installing with `--no-install-recommends`.
-Both use the same generated Basic document with definitions and proofs.
-Each engine writes a separate PDF in a temporary directory. A missing engine,
-a TeX error or an empty PDF fails the check. This covers the example’s fonts
-and notation only.
-
 ## Running the same checks locally
 
 ```sh
@@ -38,6 +26,19 @@ To compile a generated standalone document (requires a TeX distribution):
 ```powershell
 powershell -ExecutionPolicy Bypass -File scripts/compile-example.ps1
 ```
+
+### XeLaTeX and LuaLaTeX
+
+Run `bash scripts/check-tex-engines.sh` with Lake and both engines on PATH. On
+Ubuntu install `texlive-xetex`, `texlive-luatex`, `texlive-latex-recommended`,
+`texlive-fonts-recommended`, `lmodern` and `cm-super`. XeLaTeX needs the Zapf
+Dingbats metrics (`pzdr`) used by hyperref. The recommended fonts supply these
+even when installing with `--no-install-recommends`.
+
+XeLaTeX and LuaLaTeX use the same generated Basic document with definitions
+and proofs. The script writes a separate PDF for each engine in a temporary
+directory. A missing engine, a TeX error or an empty PDF fails the check. CI
+does not run this script. This covers the example's fonts and notation only.
 
 ## Standalone PDF check
 
