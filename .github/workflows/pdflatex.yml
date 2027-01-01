@@ -1,8 +1,10 @@
 name: Compile standalone example
 on:
   push:
+    branches: [master]
     paths: &inputs
       - 'LeaVenTex/**'
+      - 'LeaVenTex.lean'
       - 'examples/**'
       - 'scripts/**'
       - 'lean-toolchain'
@@ -11,10 +13,15 @@ on:
       - 'Main.lean'
       - '.github/workflows/pdflatex.yml'
   pull_request:
+    branches: [master]
     paths: *inputs
 
 permissions:
   contents: read
+
+concurrency:
+  group: pdflatex-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   pdflatex:
