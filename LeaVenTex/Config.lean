@@ -30,6 +30,7 @@ def MatrixEnv.name : MatrixEnv → String
 
 /-- User-facing configuration shared by the CLI and the document builder. -/
 structure Config where
+  groupNamespaces : Bool := false
   fallback : FallbackMode := .name
   theoremsOnly : Bool := false
   includeDefinitions : Bool := false

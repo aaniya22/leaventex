@@ -11,6 +11,7 @@ structure CliOptions where
   input : Option String := none
   output : Option String := none
   cfg : Config := {}
+  diagnostics : DiagnosticsFormat := .text
   stdout : Bool := false
   check : Bool := false
   help : Bool := false
@@ -33,6 +34,7 @@ def helpText : String :=
     "      --include-proofs    Include original Lean proofs and a source appendix",
     "      --standalone        Emit a complete document with preamble and \\begin{document}",
     "      --no-labels         Do not emit \\label for declarations",
+    "      --group-namespaces  Group declarations under namespace headings",
     "      --fallback <mode>   Unknown-constant policy: name (default), placeholder, error",
     "      --matrix-env <env>  Matrix literals: pmatrix (default), bmatrix, Bmatrix, vmatrix, Vmatrix, matrix",
     "  -V, --version           Print the version and exit",
@@ -95,6 +97,8 @@ partial def parseArgs (args : List String) (opts : CliOptions) : Except String C
       parseArgs rest { opts with cfg := { opts.cfg with standalone := true } }
     else if arg == "--no-labels" then
       parseArgs rest { opts with cfg := { opts.cfg with labels := false } }
+    else if arg == "--group-namespaces" then
+      parseArgs rest { opts with cfg := { opts.cfg with groupNamespaces := true } }
     else if arg == "--stdout" then
       parseArgs rest { opts with stdout := true }
     else if arg == "--check" then
@@ -130,11 +134,66 @@ def printWarnings (warnings : Array Warning) : IO Unit := do
       | none => ""
     IO.eprintln s!"warning{decl}: {w.message}"
 
+def sourcePosToJson (p : SourcePos) : Json :=
+  Json.mkObj [
+    ("line", Json.num p.line),
+    ("column", Json.num p.column)
+  ]
+
+def sourceRangeToJson (r : SourceRange) : Json :=
+  Json.mkObj [
+    ("start", sourcePosToJson r.start),
+    ("end", sourcePosToJson r.end)
+  ]
+
+def diagnosticToJson (d : Diagnostic) : Json :=
+  let sev := match d.severity with
+    | .warning => "warning"
+    | .error => "error"
+  let fileJson := match d.file with
+    | some f => Json.str f
+    | none => Json.null
+  let rangeJson := match d.range with
+    | some r => sourceRangeToJson r
+    | none => Json.null
+  Json.mkObj [
+    ("severity", Json.str sev),
+    ("message", Json.str d.message),
+    ("file", fileJson),
+    ("range", rangeJson)
+  ]
+
+def diagnosticsToJson (diags : Array Diagnostic) : String :=
+  let obj := Json.mkObj [
+    ("version", Json.num 1),
+    ("diagnostics", Json.arr (diags.map diagnosticToJson))
+  ]
+  obj.pretty
+
+partial def diagnosticsFormatFromArgs (args : List String) (acc : DiagnosticsFormat := .text) :
+    DiagnosticsFormat :=
+  match args with
+  | [] => acc
+  | "--diagnostics" :: fmt :: rest =>
+    match parseDiagnostics fmt with
+    | .ok d => diagnosticsFormatFromArgs rest d
+    | .error _ => diagnosticsFormatFromArgs rest acc
+  | arg :: rest =>
+    if arg.startsWith "--diagnostics=" then
+      match parseDiagnostics (arg.drop "--diagnostics=".length).copy with
+      | .ok d => diagnosticsFormatFromArgs rest d
+      | .error _ => diagnosticsFormatFromArgs rest acc
+    else
+      diagnosticsFormatFromArgs rest acc
+
 unsafe def main (args : List String) : IO UInt32 := do
   match parseArgs args {} with
   | .error message =>
-    IO.eprintln s!"error: {message}\n"
-    IO.eprintln helpText
+    if diagnosticsFormatFromArgs args == .json then
+      IO.eprintln (diagnosticsToJson #[{ severity := .error, message := message }])
+    else
+      IO.eprintln s!"error: {message}\n"
+      IO.eprintln helpText
     return 1
   | .ok opts =>
     if opts.help then
@@ -144,10 +203,14 @@ unsafe def main (args : List String) : IO UInt32 := do
       IO.println s!"leaventex {version}"
       return 0
     else
+      let isJson := opts.diagnostics == .json
       match opts.input with
       | none =>
-        IO.eprintln "error: no input file was given\n"
-        IO.eprintln helpText
+        if isJson then
+          IO.eprintln (diagnosticsToJson #[{ severity := .error, message := "no input file was given" }])
+        else
+          IO.eprintln "error: no input file was given\n"
+          IO.eprintln helpText
         return 1
       | some inputPath =>
         let fromStdin := inputPath == "-"
@@ -162,7 +225,14 @@ unsafe def main (args : List String) : IO UInt32 := do
               let contents ← IO.FS.readFile (System.FilePath.mk inputPath)
               pure (some contents)
           catch e =>
-            IO.eprintln s!"error: cannot read '{sourceName}': {e}"
+            if isJson then
+              IO.eprintln (diagnosticsToJson #[{
+                severity := .error
+                message := s!"cannot read '{sourceName}': {e}"
+                file := some sourceName
+              }])
+            else
+              IO.eprintln s!"error: cannot read '{sourceName}': {e}"
             pure none
         let some contents := contents?
           | return 4
@@ -173,31 +243,51 @@ unsafe def main (args : List String) : IO UInt32 := do
             let result ← extractFile contents sourceName
             pure (some result)
           catch e =>
-            IO.eprintln s!"error: Lean elaboration failed: {e}"
+            if isJson then
+              IO.eprintln (diagnosticsToJson #[{
+                severity := .error
+                message := s!"Lean elaboration failed: {e}"
+                file := some sourceName
+              }])
+            else
+              IO.eprintln s!"error: Lean elaboration failed: {e}"
             pure none
         let some result := result?
           | return 2
-        for message in result.messages do
-          IO.eprint message
-          if !message.endsWith "\n" then
-            IO.eprintln ""
-        if !result.errors.isEmpty then
-          for message in result.errors do
+        if !isJson then
+          for message in result.messages do
             IO.eprint message
             if !message.endsWith "\n" then
               IO.eprintln ""
-          IO.eprintln "error: Lean reported errors; no LaTeX was written."
+        if !result.errors.isEmpty then
+          if isJson then
+            IO.eprintln (diagnosticsToJson result.diagnostics)
+          else
+            for message in result.errors do
+              IO.eprint message
+              if !message.endsWith "\n" then
+                IO.eprintln ""
+            IO.eprintln "error: Lean reported errors; no LaTeX was written."
           return 2
         if opts.check then
+          if isJson then
+            IO.eprintln (diagnosticsToJson result.diagnostics)
           return 0
         let doc := buildDocument sourceName result.items opts.cfg result.env?
-        printWarnings doc.warnings
+        let allDiagnostics := result.diagnostics ++ doc.diagnostics
+        if !isJson then
+          printWarnings doc.warnings
         if !doc.errors.isEmpty then
-          for message in doc.errors do
-            IO.eprintln s!"error: {message}"
-          IO.eprintln "error: rendering aborted because --fallback=error was selected."
+          if isJson then
+            IO.eprintln (diagnosticsToJson allDiagnostics)
+          else
+            for message in doc.errors do
+              IO.eprintln s!"error: {message}"
+            IO.eprintln "error: rendering aborted because --fallback=error was selected."
           return 3
         if opts.stdout || (fromStdin && opts.output.isNone) then
+          if isJson then
+            IO.eprintln (diagnosticsToJson allDiagnostics)
           IO.print doc.latex
           return 0
         else
@@ -207,11 +297,21 @@ unsafe def main (args : List String) : IO UInt32 := do
               IO.FS.writeFile (System.FilePath.mk outputPath) doc.latex
               pure true
             catch e =>
-              IO.eprintln s!"error: cannot write '{outputPath}': {e}"
+              if isJson then
+                IO.eprintln (diagnosticsToJson (allDiagnostics.push {
+                  severity := .error
+                  message := s!"cannot write '{outputPath}': {e}"
+                  file := some outputPath
+                }))
+              else
+                IO.eprintln s!"error: cannot write '{outputPath}': {e}"
               pure false
           if !wrote then
             return 4
-          IO.eprintln s!"Wrote {outputPath}"
+          if isJson then
+            IO.eprintln (diagnosticsToJson allDiagnostics)
+          else
+            IO.eprintln s!"Wrote {outputPath}"
           return 0
 
 end Cli

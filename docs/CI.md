@@ -27,6 +27,31 @@ To compile a generated standalone document (requires a TeX distribution):
 powershell -ExecutionPolicy Bypass -File scripts/compile-example.ps1
 ```
 
+### XeLaTeX and LuaLaTeX
+
+Run `bash scripts/check-tex-engines.sh` with Lake and both engines on PATH. On
+Ubuntu install `texlive-xetex`, `texlive-luatex`, `texlive-latex-recommended`,
+`texlive-fonts-recommended`, `lmodern` and `cm-super`. XeLaTeX needs the Zapf
+Dingbats metrics (`pzdr`) used by hyperref. The recommended fonts supply these
+even when installing with `--no-install-recommends`.
+
+XeLaTeX and LuaLaTeX use the same generated Basic document with definitions
+and proofs. The script writes a separate PDF for each engine in a temporary
+directory. A missing engine, a TeX error or an empty PDF fails the check. CI
+does not run this script. This covers the example's fonts and notation only.
+
+## Standalone PDF check
+
+[Compile standalone example](../.github/workflows/pdflatex.yml) runs on pushes
+to `master` and on pull requests touching the renderer, examples, scripts, CLI
+entry point, Lean toolchain, Lake configuration or the workflow itself. It
+renders Basic with definitions and proofs, then runs pdfLaTeX in a temporary
+directory.
+The first TeX error or a missing or empty PDF fails the job. On Ubuntu the
+job installs only the recommended LaTeX collection and CM-Super fonts plus
+their required dependencies. The PowerShell command above runs the same
+example locally.
+
 ## Workflows
 
 ### Required checks on pull requests

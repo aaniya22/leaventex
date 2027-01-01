@@ -15,3 +15,7 @@ lean_exe «leaventex» where
 lean_exe «render-tests» where
   root := `Tests
   supportInterpreter := true
+
+lean_exe «benchmarks» where
+  root := `Benchmarks
+  supportInterpreter := true

@@ -152,12 +152,82 @@ unsafe def runTests : IO UInt32 := do
     if errors2.isEmpty then
       modify (fun (s : TestState) => { s with failures := s.failures + 1 })
       IO.eprintln "FAIL unknown constant should error under fallback := .error"
+    -- Unsupported integral shapes should use the warning fallback.
+    let unsupportedMeasureIntegral : Expr :=
+      mkApp (mkConst `MeasureTheory.integral) (mkNatLit 1)
+    let (_, measureWarnings, measureErrors) :=
+      renderWithConfig {} none unsupportedMeasureIntegral
+    modify (fun (s : TestState) => { s with checks := s.checks + 1 })
+    if measureWarnings.isEmpty || !measureErrors.isEmpty then
+      modify (fun (s : TestState) => { s with failures := s.failures + 1 })
+      IO.eprintln "FAIL unsupported measure integral should warn and use the default fallback"
+    let unsupportedIntegral : Expr :=
+      mkApp (mkConst `intervalIntegral.integral) (mkNatLit 1)
+    let (_, integralWarnings, integralErrors) :=
+      renderWithConfig {} none unsupportedIntegral
+    modify (fun (s : TestState) => { s with checks := s.checks + 1 })
+    if integralWarnings.isEmpty || !integralErrors.isEmpty then
+      modify (fun (s : TestState) => { s with failures := s.failures + 1 })
+      IO.eprintln "FAIL unsupported integral should warn and use the default fallback"
+    let nonLambdaMeasureIntegral : Expr :=
+      mkApp (mkApp (mkConst `MeasureTheory.integral) (mkNatLit 1)) (mkConst `f)
+    let (_, measureShapeWarnings, measureShapeErrors) :=
+      renderWithConfig {} none nonLambdaMeasureIntegral
+    modify (fun (s : TestState) => { s with checks := s.checks + 1 })
+    if measureShapeWarnings.isEmpty || !measureShapeErrors.isEmpty then
+      modify (fun (s : TestState) => { s with failures := s.failures + 1 })
+      IO.eprintln "FAIL non-lambda measure integrand should warn and use the default fallback"
+    let nonLambdaIntegral : Expr :=
+      mkApp (mkApp (mkApp (mkConst `intervalIntegral.integral) (mkNatLit 1)) (mkNatLit 2)) (mkConst `f)
+    let (_, integralShapeWarnings, integralShapeErrors) :=
+      renderWithConfig {} none nonLambdaIntegral
+    modify (fun (s : TestState) => { s with checks := s.checks + 1 })
+    if integralShapeWarnings.isEmpty || !integralShapeErrors.isEmpty then
+      modify (fun (s : TestState) => { s with failures := s.failures + 1 })
+      IO.eprintln "FAIL non-lambda integral integrand should warn and use the default fallback"
     -- Document assembly
     let fragment := buildDocument "Test.lean" result.items {} result.env?
     checkContains "fragment preamble" fragment.latex "\\newtheorem{leaventexthm}"
     checkContains "fragment theorem" fragment.latex "\\begin{leaventexthm}"
     checkContains "fragment label" fragment.latex "\\label{leaventex:thm:precedence}"
     checkEnvironmentBalance "fragment" fragment.latex
+    -- Namespace grouping
+    let namespaceItems : Array Item := #[
+      { name := `Alpha.first, kind := .theorem, type := .sort .zero, source := "" },
+      { name := `Beta.second, kind := .theorem, type := .sort .zero, source := "" },
+      { name := `Alpha.third, kind := .theorem, type := .sort .zero, source := "" },
+      { name := `Outer.Inner.fourth, kind := .theorem, type := .sort .zero, source := "" }
+    ]
+    let ungrouped := buildDocument "Namespaces.lean" namespaceItems {} none
+    modify (fun (s : TestState) => { s with checks := s.checks + 1 })
+    if ungrouped.latex.contains "\\section*{Alpha}" then
+      modify (fun (s : TestState) => { s with failures := s.failures + 1 })
+      IO.eprintln "FAIL namespace headings should be disabled by default"
+
+    let grouped := buildDocument "Namespaces.lean" namespaceItems
+      { groupNamespaces := true } none
+    checkContains "Alpha namespace heading" grouped.latex "\\section*{Alpha}"
+    checkContains "Beta namespace heading" grouped.latex "\\section*{Beta}"
+    checkContains "nested namespace heading" grouped.latex "\\section*{Outer.Inner}"
+    check "reopened namespace grouped once"
+      (toString (countOccurrences grouped.latex "\\section*{Alpha}"))
+      "1"
+    let afterFirst := ((grouped.latex.splitOn "\\operatorname{Alpha.first}").drop 1).headD ""
+    check "source order preserved within reopened namespace"
+      (if afterFirst.contains "\\operatorname{Alpha.third}" then "true" else "false")
+      "true"
+    check "namespace declarations preserved"
+      (toString (countOccurrences grouped.latex "\\begin{leaventexthm}"))
+      "4"
+
+    let namespaceOpts := match LeaVenTex.Cli.parseArgs
+      ["--group-namespaces", "Namespaces.lean"] {} with
+      | .ok opts => opts.cfg.groupNamespaces && opts.input == some "Namespaces.lean"
+      | .error _ => false
+    modify (fun (s : TestState) => { s with checks := s.checks + 1 })
+    if !namespaceOpts then
+      modify (fun (s : TestState) => { s with failures := s.failures + 1 })
+      IO.eprintln "FAIL --group-namespaces should be parsed correctly"
     let noLabels := buildDocument "Test.lean" result.items { labels := false } result.env?
     modify (fun (s : TestState) => { s with checks := s.checks + 1 })
     if noLabels.latex.contains "\\label{" then
@@ -201,8 +271,9 @@ unsafe def runTests : IO UInt32 := do
       ("hasDerivAt_square", r#"\forall\ x : \mathbb{R},\ \mathrm{HasDerivAt}(\lambda y : \mathbb{R},\ y \cdot y, 2 \cdot x, x)"#)
     ]
     checkExample "examples/Integrals.lean" [
-      ("integral_square", r#"\forall\ a\ b : \mathbb{R},\ \int_{a}^{b} \lambda x : \mathbb{R},\ x \cdot x\,dx = a \cdot a"#),
-      ("bochner_integral_square", r#"\forall\ m : \mathbb{R},\ \int \lambda x : \mathbb{R},\ x \cdot x\,dm = m \cdot m"#)
+      ("integral_square", r#"\forall\ a\ b : \mathbb{R},\ \int_{a}^{b} x \cdot x\,dx = a \cdot a"#),
+      ("integral_zero", r#"\forall\ a : \mathbb{R},\ \int_{a}^{a} x \cdot x\,dx = a \cdot a"#),
+      ("bochner_integral_square", r#"\forall\ m : \mathbb{R},\ \int x \cdot x\,dm = m \cdot m"#)
     ]
     checkExample "examples/Matrices.lean" [
       ("matrix_mul_type", r#"\forall\ a : \mathrm{Mat}_{2 \times 3}(\mathbb{R}),\ b : \mathrm{Mat}_{3 \times 4}(\mathbb{R}),\ a \cdot b = a \cdot b"#),
@@ -239,6 +310,89 @@ unsafe def runTests : IO UInt32 := do
     if !stdinOpts then
       modify (fun (s : TestState) => { s with failures := s.failures + 1 })
       IO.eprintln "FAIL '-' should be accepted as the stdin input path"
+    -- --diagnostics CLI option parsing
+    let diagJsonOpts := match LeaVenTex.Cli.parseArgs ["--diagnostics", "json", "examples/Minimal.lean"] {} with
+      | .ok opts => opts.diagnostics == DiagnosticsFormat.json && opts.input == some "examples/Minimal.lean"
+      | .error _ => false
+    modify (fun (s : TestState) => { s with checks := s.checks + 1 })
+    if !diagJsonOpts then
+      modify (fun (s : TestState) => { s with failures := s.failures + 1 })
+      IO.eprintln "FAIL --diagnostics json should be parsed"
+    let diagEqOpts := match LeaVenTex.Cli.parseArgs ["--diagnostics=json", "examples/Minimal.lean"] {} with
+      | .ok opts => opts.diagnostics == DiagnosticsFormat.json
+      | .error _ => false
+    modify (fun (s : TestState) => { s with checks := s.checks + 1 })
+    if !diagEqOpts then
+      modify (fun (s : TestState) => { s with failures := s.failures + 1 })
+      IO.eprintln "FAIL --diagnostics=json should be parsed"
+    let diagBadOpts := match LeaVenTex.Cli.parseArgs ["--diagnostics", "xml", "examples/Minimal.lean"] {} with
+      | .ok _ => false
+      | .error _ => true
+    modify (fun (s : TestState) => { s with checks := s.checks + 1 })
+    if !diagBadOpts then
+      modify (fun (s : TestState) => { s with failures := s.failures + 1 })
+      IO.eprintln "FAIL --diagnostics xml should be rejected"
+    let diagUsageJson :=
+      LeaVenTex.Cli.diagnosticsFormatFromArgs ["--diagnostics", "json", "--unknown"] == DiagnosticsFormat.json &&
+      LeaVenTex.Cli.diagnosticsFormatFromArgs ["--diagnostics=text", "--unknown"] == DiagnosticsFormat.text
+    modify (fun (s : TestState) => { s with checks := s.checks + 1 })
+    if !diagUsageJson then
+      modify (fun (s : TestState) => { s with failures := s.failures + 1 })
+      IO.eprintln "FAIL usage errors should keep the requested diagnostics format"
+    let hasDiagEntry (jsonStr expectedSev expectedFile : String) : Bool :=
+      match Lean.Json.parse jsonStr with
+      | .error _ => false
+      | .ok j =>
+        let verOk := match j.getObjValAs? Nat "version" with
+          | .ok 1 => true
+          | _ => false
+        let arrOk := match j.getObjValAs? (Array Lean.Json) "diagnostics" with
+          | .ok arr =>
+            match arr[0]? with
+            | some entry =>
+              let sevOk := match entry.getObjValAs? String "severity" with
+                | .ok s => s == expectedSev
+                | _ => false
+              let fileOk := match entry.getObjValAs? String "file" with
+                | .ok f => f == expectedFile
+                | _ => false
+              let msgOk := match entry.getObjValAs? String "message" with
+                | .ok m => !m.isEmpty
+                | _ => false
+              let rangeOk := match entry.getObjVal? "range" with
+                | .ok r => (r.getObjVal? "start").isOk && (r.getObjVal? "end").isOk
+                | .error _ => false
+              sevOk && fileOk && msgOk && rangeOk
+            | none => false
+          | _ => false
+        verOk && arrOk
+    -- Diagnostics: renderer warning + JSON schema
+    let warnSource := "def helper : Nat := 1\ntheorem uses_helper : helper = 1 := rfl\n"
+    let warnExtract ← extractFile warnSource "Warn.lean"
+    let warnDoc := buildDocument "Warn.lean" warnExtract.items {} warnExtract.env?
+    let warnDiags := warnExtract.diagnostics ++ warnDoc.diagnostics
+    modify (fun (s : TestState) => { s with checks := s.checks + 1 })
+    if warnDiags.size != 1 || warnDiags[0]!.severity != DiagnosticSeverity.warning ||
+       warnDiags[0]!.file != some "Warn.lean" || warnDiags[0]!.range.isNone then
+      modify (fun (s : TestState) => { s with failures := s.failures + 1 })
+      IO.eprintln s!"FAIL expected 1 warning diagnostic with file and range, got {repr warnDiags}"
+    let warnJsonStr := LeaVenTex.Cli.diagnosticsToJson warnDiags
+    modify (fun (s : TestState) => { s with checks := s.checks + 1 })
+    if !hasDiagEntry warnJsonStr "warning" "Warn.lean" then
+      modify (fun (s : TestState) => { s with failures := s.failures + 1 })
+      IO.eprintln s!"FAIL warning JSON did not match schema:\n{warnJsonStr}"
+    -- Diagnostics: Lean elaboration error + JSON schema
+    let errExtract ← extractFile "theorem broken : = := by\n" "Err.lean"
+    modify (fun (s : TestState) => { s with checks := s.checks + 1 })
+    if errExtract.diagnostics.isEmpty || errExtract.diagnostics[0]!.severity != DiagnosticSeverity.error ||
+       errExtract.diagnostics[0]!.file != some "Err.lean" || errExtract.diagnostics[0]!.range.isNone then
+      modify (fun (s : TestState) => { s with failures := s.failures + 1 })
+      IO.eprintln s!"FAIL expected error diagnostic with file and range, got {repr errExtract.diagnostics}"
+    let errJsonStr := LeaVenTex.Cli.diagnosticsToJson errExtract.diagnostics
+    modify (fun (s : TestState) => { s with checks := s.checks + 1 })
+    if !hasDiagEntry errJsonStr "error" "Err.lean" then
+      modify (fun (s : TestState) => { s with failures := s.failures + 1 })
+      IO.eprintln s!"FAIL error JSON did not match schema:\n{errJsonStr}"
     pure ()).run {}
   if state.failures == 0 then
     IO.println s!"All {state.checks} checks passed."
