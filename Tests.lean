@@ -218,7 +218,8 @@ unsafe def runTests : IO UInt32 := do
       match LeaVenTex.Cli.parseArgs ["--matrix-env", env] {} with
       | .ok opts =>
         let (r, _, _) := renderWithConfig opts.cfg (some literal.name) literal.type matrixResult.env?
-        checkContains s!"matrix env {env}" r.tex ("\\begin{" ++ env ++ "}")
+        check s!"matrix env {env}" r.tex
+          ("\\begin{" ++ env ++ "} 1 & 2 \\\\ 3 & 4 \\end{" ++ env ++ "} = \\operatorname{Unit.unit}")
       | .error e => check s!"matrix env {env}" e ""
     let badEnv := match LeaVenTex.Cli.parseArgs ["--matrix-env=smallmatrix"] {} with
       | .ok _ => "accepted"
