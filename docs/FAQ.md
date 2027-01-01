@@ -46,7 +46,7 @@ Yes. Use these CLI options:
 
 - `--definitions`: Includes definitions, axioms and opaque declarations.
 - `--include-proofs`: Includes original Lean proof code as labelled listings and appends a Lean sources appendix.
-- `--group-namespaces`: Groups declarations under namespace section headings. Disabled by default.
+- `--group-namespaces`: Groups declarations under `\section*{<namespace>}` headings, using the full prefix for nested namespaces such as `Outer.Inner`. Disabled by default.
 - `--standalone`: Generates a complete LaTeX document with a preamble.
 - `--stdout`: Prints the generated LaTeX to standard output.
 

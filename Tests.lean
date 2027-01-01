@@ -158,7 +158,7 @@ unsafe def runTests : IO UInt32 := do
     checkContains "fragment theorem" fragment.latex "\\begin{leaventexthm}"
     checkContains "fragment label" fragment.latex "\\label{leaventex:thm:precedence}"
     checkEnvironmentBalance "fragment" fragment.latex
-      -- Namespace grouping
+    -- Namespace grouping
     let namespaceItems : Array Item := #[
       { name := `Alpha.first, kind := .theorem, type := .sort .zero, source := "" },
       { name := `Beta.second, kind := .theorem, type := .sort .zero, source := "" },

@@ -216,6 +216,22 @@ String literals render as `\texttt{...}`; numeric literals render as-is. Text
 and names escape LaTeX specials (`\`, `{`, `}`, `_`, `%`, `&`, `#`, `$`, `^`,
 `~`) and common Greek letters.
 
+## Document layout
+
+By default, declarations are emitted in source order as a flat list. With
+`--group-namespaces` (`cfg.groupNamespaces := true`), selected declarations are
+grouped under `\section*{<namespace>}` headings:
+
+- Groups appear in the order each namespace first occurs in the source.
+- Reopened namespaces share one heading, and declarations keep their source
+  order within each group.
+- Declarations outside a namespace are emitted without a heading.
+- Nested namespaces use their full prefix. For example, `Outer.Inner.fourth`
+  appears under `\section*{Outer.Inner}`, not under separate `Outer` and
+  `Inner` headings.
+
+Namespace names are escaped for LaTeX text.
+
 ## Known gaps and limitations
 
 - **No renderers for inductive types, structures, instances or classes.** Only
@@ -240,8 +256,9 @@ and names escape LaTeX specials (`\`, `{`, `}`, `_`, `%`, `&`, `#`, `$`, `^`,
   `\label{leaventex:<kind>:<encoded name>}` (kind is `thm`, `def`, `ax` or `op`;
   dots stay and other non-alphanumeric characters become `_` plus a six-digit
   hex code point). Pass `--no-labels` to omit them. No `\ref` links are
-  generated, and declarations are emitted in source order without namespace
-  grouping.
+  generated. By default declarations are emitted in source order without
+  namespace grouping. Pass `--group-namespaces` to group them under namespace
+  headings (see [Document layout](#document-layout)).
 - **Name-based recognition.** A constant is rendered only if its fully
   qualified name matches a case in `knownConst`. Aliases, wrappers and Mathlib
   renames fall back unless a case is added.
