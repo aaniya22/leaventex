@@ -8,6 +8,7 @@ structure BuiltDocument where
   latex : String
   warnings : Array Warning := #[]
   errors : Array String := #[]
+  diagnostics : Array Diagnostic := #[]
   deriving Inhabited
 
 def selectedItems (cfg : Config) (items : Array Item) : Array Item :=
@@ -114,18 +115,55 @@ def appendixBlock (items : Array Item) : String :=
   "\\appendix\n\\section{Lean sources}\n" ++ String.intercalate "\n\n" parts.toList
 
 /-- Render the selected declarations and assemble a LaTeX fragment or standalone document. -/
+def namespaceHeading (namespaceName : Name) : String :=
+  if namespaceName == .anonymous then
+    ""
+  else
+    "\\section*{" ++ texEscapeText namespaceName.toString ++ "}"
+
 def buildDocument (sourceName : String) (items : Array Item) (cfg : Config)
     (env? : Option Environment) : BuiltDocument := Id.run do
   let selected := selectedItems cfg items
   let mut warnings : Array Warning := #[]
   let mut errors : Array String := #[]
-  let mut blocks : Array String := #[]
+  let mut diagnostics : Array Diagnostic := #[]
+  let mut rendered : Array (Name × String) := #[]
   let locals : NameSet := selected.foldl (fun acc item => acc.insert item.name) {}
+
   for item in selected do
     let (statement, ws, es) := renderWithConfig cfg (some item.name) item.type env? locals
     warnings := warnings ++ ws
     errors := errors ++ es
-    blocks := blocks.push (itemBlock cfg item statement)
+    for w in ws do
+      diagnostics := diagnostics.push {
+        severity := .warning
+        message := w.message
+        file := some sourceName
+        range := item.range?
+      }
+    for e in es do
+      diagnostics := diagnostics.push {
+        severity := .error
+        message := e
+        file := some sourceName
+        range := item.range?
+      }
+    rendered := rendered.push (item.name.getPrefix, itemBlock cfg item statement)
+
+  let mut blocks : Array String := #[]
+  if cfg.groupNamespaces then
+    let namespaces := rendered.foldl (fun acc entry =>
+      if acc.contains entry.1 then acc else acc.push entry.1) #[]
+    for namespaceName in namespaces do
+      let heading := namespaceHeading namespaceName
+      if !heading.isEmpty then
+        blocks := blocks.push heading
+      for entry in rendered do
+        if entry.1 == namespaceName then
+          blocks := blocks.push entry.2
+  else
+    blocks := rendered.map (·.2)
+
   let warningComments := warnings.map warningComment
   let body :=
     if blocks.isEmpty then
@@ -144,6 +182,6 @@ def buildDocument (sourceName : String) (items : Array Item) (cfg : Config)
       standaloneHead sourceName ++ "\n\n" ++ coreWithWarnings ++ "\n\n\\end{document}\n"
     else
       coreWithWarnings ++ "\n"
-  return { latex, warnings, errors }
+  return { latex, warnings, errors, diagnostics }
 
 end LeaVenTex

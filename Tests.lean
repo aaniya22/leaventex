@@ -215,12 +215,82 @@ unsafe def runTests : IO UInt32 := do
     if errors2.isEmpty then
       modify (fun (s : TestState) => { s with failures := s.failures + 1 })
       IO.eprintln "FAIL unknown constant should error under fallback := .error"
+    -- Unsupported integral shapes should use the warning fallback.
+    let unsupportedMeasureIntegral : Expr :=
+      mkApp (mkConst `MeasureTheory.integral) (mkNatLit 1)
+    let (_, measureWarnings, measureErrors) :=
+      renderWithConfig {} none unsupportedMeasureIntegral
+    modify (fun (s : TestState) => { s with checks := s.checks + 1 })
+    if measureWarnings.isEmpty || !measureErrors.isEmpty then
+      modify (fun (s : TestState) => { s with failures := s.failures + 1 })
+      IO.eprintln "FAIL unsupported measure integral should warn and use the default fallback"
+    let unsupportedIntegral : Expr :=
+      mkApp (mkConst `intervalIntegral.integral) (mkNatLit 1)
+    let (_, integralWarnings, integralErrors) :=
+      renderWithConfig {} none unsupportedIntegral
+    modify (fun (s : TestState) => { s with checks := s.checks + 1 })
+    if integralWarnings.isEmpty || !integralErrors.isEmpty then
+      modify (fun (s : TestState) => { s with failures := s.failures + 1 })
+      IO.eprintln "FAIL unsupported integral should warn and use the default fallback"
+    let nonLambdaMeasureIntegral : Expr :=
+      mkApp (mkApp (mkConst `MeasureTheory.integral) (mkNatLit 1)) (mkConst `f)
+    let (_, measureShapeWarnings, measureShapeErrors) :=
+      renderWithConfig {} none nonLambdaMeasureIntegral
+    modify (fun (s : TestState) => { s with checks := s.checks + 1 })
+    if measureShapeWarnings.isEmpty || !measureShapeErrors.isEmpty then
+      modify (fun (s : TestState) => { s with failures := s.failures + 1 })
+      IO.eprintln "FAIL non-lambda measure integrand should warn and use the default fallback"
+    let nonLambdaIntegral : Expr :=
+      mkApp (mkApp (mkApp (mkConst `intervalIntegral.integral) (mkNatLit 1)) (mkNatLit 2)) (mkConst `f)
+    let (_, integralShapeWarnings, integralShapeErrors) :=
+      renderWithConfig {} none nonLambdaIntegral
+    modify (fun (s : TestState) => { s with checks := s.checks + 1 })
+    if integralShapeWarnings.isEmpty || !integralShapeErrors.isEmpty then
+      modify (fun (s : TestState) => { s with failures := s.failures + 1 })
+      IO.eprintln "FAIL non-lambda integral integrand should warn and use the default fallback"
     -- Document assembly
     let fragment := buildDocument "Test.lean" result.items {} result.env?
     checkContains "fragment preamble" fragment.latex "\\newtheorem{leaventexthm}"
     checkContains "fragment theorem" fragment.latex "\\begin{leaventexthm}"
     checkContains "fragment label" fragment.latex "\\label{leaventex:thm:precedence}"
     checkEnvironmentBalance "fragment" fragment.latex
+    -- Namespace grouping
+    let namespaceItems : Array Item := #[
+      { name := `Alpha.first, kind := .theorem, type := .sort .zero, source := "" },
+      { name := `Beta.second, kind := .theorem, type := .sort .zero, source := "" },
+      { name := `Alpha.third, kind := .theorem, type := .sort .zero, source := "" },
+      { name := `Outer.Inner.fourth, kind := .theorem, type := .sort .zero, source := "" }
+    ]
+    let ungrouped := buildDocument "Namespaces.lean" namespaceItems {} none
+    modify (fun (s : TestState) => { s with checks := s.checks + 1 })
+    if ungrouped.latex.contains "\\section*{Alpha}" then
+      modify (fun (s : TestState) => { s with failures := s.failures + 1 })
+      IO.eprintln "FAIL namespace headings should be disabled by default"
+
+    let grouped := buildDocument "Namespaces.lean" namespaceItems
+      { groupNamespaces := true } none
+    checkContains "Alpha namespace heading" grouped.latex "\\section*{Alpha}"
+    checkContains "Beta namespace heading" grouped.latex "\\section*{Beta}"
+    checkContains "nested namespace heading" grouped.latex "\\section*{Outer.Inner}"
+    check "reopened namespace grouped once"
+      (toString (countOccurrences grouped.latex "\\section*{Alpha}"))
+      "1"
+    let afterFirst := ((grouped.latex.splitOn "\\operatorname{Alpha.first}").drop 1).headD ""
+    check "source order preserved within reopened namespace"
+      (if afterFirst.contains "\\operatorname{Alpha.third}" then "true" else "false")
+      "true"
+    check "namespace declarations preserved"
+      (toString (countOccurrences grouped.latex "\\begin{leaventexthm}"))
+      "4"
+
+    let namespaceOpts := match LeaVenTex.Cli.parseArgs
+      ["--group-namespaces", "Namespaces.lean"] {} with
+      | .ok opts => opts.cfg.groupNamespaces && opts.input == some "Namespaces.lean"
+      | .error _ => false
+    modify (fun (s : TestState) => { s with checks := s.checks + 1 })
+    if !namespaceOpts then
+      modify (fun (s : TestState) => { s with failures := s.failures + 1 })
+      IO.eprintln "FAIL --group-namespaces should be parsed correctly"
     let noLabels := buildDocument "Test.lean" result.items { labels := false } result.env?
     modify (fun (s : TestState) => { s with checks := s.checks + 1 })
     if noLabels.latex.contains "\\label{" then
@@ -264,8 +334,9 @@ unsafe def runTests : IO UInt32 := do
       ("hasDerivAt_square", r#"\forall\ x : \mathbb{R},\ \mathrm{HasDerivAt}(\lambda y : \mathbb{R},\ y \cdot y, 2 \cdot x, x)"#)
     ]
     checkExample "examples/Integrals.lean" [
-      ("integral_square", r#"\forall\ a\ b : \mathbb{R},\ \int_{a}^{b} \lambda x : \mathbb{R},\ x \cdot x\,dx = a \cdot a"#),
-      ("bochner_integral_square", r#"\forall\ m : \mathbb{R},\ \int \lambda x : \mathbb{R},\ x \cdot x\,dm = m \cdot m"#)
+      ("integral_square", r#"\forall\ a\ b : \mathbb{R},\ \int_{a}^{b} x \cdot x\,dx = a \cdot a"#),
+      ("integral_zero", r#"\forall\ a : \mathbb{R},\ \int_{a}^{a} x \cdot x\,dx = a \cdot a"#),
+      ("bochner_integral_square", r#"\forall\ m : \mathbb{R},\ \int x \cdot x\,dm = m \cdot m"#)
     ]
     checkExample "examples/Matrices.lean" [
       ("matrix_mul_type", r#"\forall\ a : \mathrm{Mat}_{2 \times 3}(\mathbb{R}),\ b : \mathrm{Mat}_{3 \times 4}(\mathbb{R}),\ a \cdot b = a \cdot b"#),

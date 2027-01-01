@@ -72,6 +72,32 @@ helper scripts:
 powershell -ExecutionPolicy Bypass -File scripts/check.ps1
 ```
 
+### Using the VS Code Dev Container
+
+You can use the provided Dev Container for a reproducible development
+environment without installing Lean manually.
+
+Requirements:
+- Docker Desktop (or another compatible Docker runtime).
+- Visual Studio Code with the Dev Containers extension.
+
+Steps:
+1. Open the repository in VS Code.
+2. Run `Dev Containers: Reopen in Container` from the Command Palette.
+3. Wait for the container to build and `lake build` to finish.
+4. Open a terminal in the container and run the test suite:
+
+   ```sh
+   lake build render-tests
+   lake exe render-tests
+   ```
+
+The container uses the version pinned in `lean-toolchain`.
+TeX support is optional. To install the TeX packages, set
+`INSTALL_TEX` to `true` in `.devcontainer/devcontainer.json`
+under `build.args`.
+
+
 A LaTeX engine (`pdflatex`, `xelatex`, …) is only needed if you want to compile
 generated `.tex` files. It is not required to build or test LeaVenTex.
 
@@ -112,7 +138,7 @@ CI runs on Ubuntu with the pinned Lean toolchain:
 - dependency review, Gitleaks, OSV (report-only), OpenSSF Scorecard
 - an offline markdown link check
 
-CI **does not** run `pdflatex`. Hosted runners do not ship a TeX distribution.
+The standalone example workflow installs TeX and runs `pdflatex` on pushes and pull requests that touch its [input paths](.github/workflows/pdflatex.yml).
 If your change affects generated LaTeX, run `scripts/compile-example.ps1`
 locally and say what you compiled in the PR text.
 

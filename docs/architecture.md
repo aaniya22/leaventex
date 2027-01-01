@@ -94,7 +94,9 @@ errors from `--fallback=error` are returned to the caller and nothing is written
 `--standalone` prepends `standaloneHead`, which adds the document class and
 preamble. By default each declaration block carries a stable
 `\label{leaventex:<kind>:<encoded name>}`; `--no-labels` (`cfg.labels := false`)
-omits it.
+omits it. With `--group-namespaces` (`cfg.groupNamespaces := true`),
+`buildDocument` groups blocks under `\section*{<namespace>}` headings in
+first-seen namespace order, while keeping source order inside each group.
 
 ### 4. CLI (`Cli.lean`)
 
@@ -139,5 +141,6 @@ Exit codes:
   accidental parenthesis change fails the suite.
 
 See [CI.md](CI.md) for the checks that guard these modules, [rendering.md](rendering.md)
-for the Lean-to-LaTeX table, [library.md](library.md) for using the modules directly
+for the Lean-to-LaTeX table, [diagnostics.md](diagnostics.md) for the
+`--diagnostics json` schema, [library.md](library.md) for using the modules directly
 from Lean code, and [CONTRIBUTING.md](../CONTRIBUTING.md) for the contribution process.
