@@ -140,8 +140,8 @@ Runnable examples for sets, sums, derivatives, integrals and matrices live in
 | `HasSum f a` | `\sum'_{x} f = a` | |
 | `HasDerivAt f f' x` | `\mathrm{HasDerivAt}(f, f', x)` | |
 | `deriv f` | `\mathrm{deriv}(f)` | Further explicit arguments are applied afterwards |
-| `intervalIntegral.integral a b f` | `\int_{a}^{b} f\,dx` | |
-| `MeasureTheory.integral f μ` | `\int f\,dμ` | |
+| `intervalIntegral.integral a b (fun x => body)` | `\int_{a}^{b} body\,dx` | Bounds come from the explicit arguments; the body and `dx` come from the lambda binder |
+| `MeasureTheory.integral μ (fun x => body)` | `\int body\,dμ` | The measure is the differential; the body comes from the lambda binder |
 | `Filter.Tendsto f l l'` | `\mathrm{Tendsto}(f, l, l')` | |
 | `Matrix.mul` | `a \cdot b` | |
 | `Matrix.transpose` | `a^{\mathsf{T}}` | Extra explicit arguments are applied afterwards |
@@ -216,6 +216,22 @@ String literals render as `\texttt{...}`; numeric literals render as-is. Text
 and names escape LaTeX specials (`\`, `{`, `}`, `_`, `%`, `&`, `#`, `$`, `^`,
 `~`) and common Greek letters.
 
+## Document layout
+
+By default, declarations are emitted in source order as a flat list. With
+`--group-namespaces` (`cfg.groupNamespaces := true`), selected declarations are
+grouped under `\section*{<namespace>}` headings:
+
+- Groups appear in the order each namespace first occurs in the source.
+- Reopened namespaces share one heading, and declarations keep their source
+  order within each group.
+- Declarations outside a namespace are emitted without a heading.
+- Nested namespaces use their full prefix. For example, `Outer.Inner.fourth`
+  appears under `\section*{Outer.Inner}`, not under separate `Outer` and
+  `Inner` headings.
+
+Namespace names are escaped for LaTeX text.
+
 ## Known gaps and limitations
 
 - **No renderers for inductive types, structures, instances or classes.** Only
@@ -234,14 +250,18 @@ and names escape LaTeX specials (`\`, `{`, `}`, `_`, `%`, `&`, `#`, `$`, `^`,
   original source in a `lstlisting` (Unicode mapped to LaTeX escapes, unknown
   characters shown as `\texttt{U+XXXX}`) and appends a source appendix.
 - **Fixed notation.** Matrix types always render as `\mathrm{Mat}_{m \times n}(α)`,
-  big operators are fixed to `\sum`/`\prod`/`\sum'`, and integrals always end in
-  `\,dx` or `\,dμ`. These are not configurable yet.
+  and big operators are fixed to `\sum`/`\prod`/`\sum'`. Definite integrals take
+  their differential name from the lambda binder (for example `x` becomes
+  `\,dx`), while `MeasureTheory.integral` uses the rendered measure (for example
+  `m` becomes `\,dm`). Unsupported integral argument shapes use the configured
+  unknown-constant fallback.
 - **Labels but no automatic cross-references.** Each declaration gets a stable
   `\label{leaventex:<kind>:<encoded name>}` (kind is `thm`, `def`, `ax` or `op`;
   dots stay and other non-alphanumeric characters become `_` plus a six-digit
   hex code point). Pass `--no-labels` to omit them. No `\ref` links are
-  generated, and declarations are emitted in source order without namespace
-  grouping.
+  generated. By default declarations are emitted in source order without
+  namespace grouping. Pass `--group-namespaces` to group them under namespace
+  headings (see [Document layout](#document-layout)).
 - **Name-based recognition.** A constant is rendered only if its fully
   qualified name matches a case in `knownConst`. Aliases, wrappers and Mathlib
   renames fall back unless a case is added.

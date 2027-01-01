@@ -20,7 +20,7 @@ See the [README](../README.md).
 
 LeaVenTex generates LaTeX output. Its bundled PDF compilation script, `scripts/compile-example.ps1`, uses **pdfLaTeX**.
 
-The CLI does not provide a TeX engine selection option. Only the bundled examples were verified with pdfLaTeX. CI does not compile PDFs, and compatibility with other engines is not guaranteed.
+The CLI does not provide a TeX engine selection option. `scripts/check-tex-engines.sh` compiles `examples/Basic.lean` with XeLaTeX and LuaLaTeX, and `scripts/compile-example.ps1` uses pdfLaTeX. CI compiles only `examples/Basic.lean` with pdfLaTeX, and only when a change touches the [PDF workflow's input paths](../.github/workflows/pdflatex.yml). Other engines are not verified.
 
 See the [CI documentation](CI.md).
 
@@ -38,7 +38,7 @@ Choose a mode using `--fallback`, for example:
 leaventex input.lean --fallback placeholder
 ```
 
-See the [README](../README.md).
+See the [command-line reference](cli.md#fallback-modes) and the [README](../README.md).
 
 ## 5. Can I include definitions and proofs in the output?
 
@@ -46,20 +46,23 @@ Yes. Use these CLI options:
 
 - `--definitions`: Includes definitions, axioms and opaque declarations.
 - `--include-proofs`: Includes original Lean proof code as labelled listings and appends a Lean sources appendix.
+- `--group-namespaces`: Groups declarations under `\section*{<namespace>}` headings, using the full prefix for nested namespaces such as `Outer.Inner`. Disabled by default.
 - `--standalone`: Generates a complete LaTeX document with a preamble.
 - `--stdout`: Prints the generated LaTeX to standard output.
 
-See the [README](../README.md).
+See the [command-line reference](cli.md) for every option, and the [README](../README.md).
 
 ## 6. What if my Lean file has errors?
 
 The input file must parse and elaborate successfully in Lean. If Lean reports errors, fix them and ensure that all required imports and dependencies are available before running LeaVenTex.
 
-For setup and troubleshooting, see the [Contributing Guide](../CONTRIBUTING.md) and [Support](../SUPPORT.md).
+For common errors and their fixes, see [Troubleshooting](troubleshooting.md). For setup and help, see the [Contributing Guide](../CONTRIBUTING.md) and [Support](../SUPPORT.md).
 
 ## 7. Where can I find more information?
 
 - [README](../README.md) – Project overview and usage.
+- [Command-line reference](cli.md) – Options, defaults and exit codes.
+- [Troubleshooting](troubleshooting.md) – Common errors and how to fix them.
 - [Contributing Guide](../CONTRIBUTING.md) – Setup and contribution instructions.
 - [CI Documentation](CI.md) – Build, test and documentation checks.
 - [Support](../SUPPORT.md) – Getting help.
